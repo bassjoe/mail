@@ -26,6 +26,8 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
 use OCP\ICacheFactory;
+use OCP\IGroup;
+use OCP\IGroupManager;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\LDAP\ILDAPProviderFactory;
@@ -39,6 +41,9 @@ class Manager {
 
 	/** @var IUserManager */
 	private $userManager;
+
+	/** @var IGroupManager */
+	private $groupManager;
 
 	/** @var ProvisioningMapper */
 	private $provisioningMapper;
@@ -67,6 +72,7 @@ class Manager {
 	public function __construct(
 		IAppManager $appManager,
 		IUserManager $userManager,
+		IGroupManager $groupManager,
 		ProvisioningMapper $provisioningMapper,
 		MailAccountMapper $mailAccountMapper,
 		ICrypto $crypto,
@@ -80,6 +86,7 @@ class Manager {
 	) {
 		$this->appManager = $appManager;
 		$this->userManager = $userManager;
+		$this->groupManager = $groupManager;
 		$this->provisioningMapper = $provisioningMapper;
 		$this->mailAccountMapper = $mailAccountMapper;
 		$this->crypto = $crypto;
@@ -391,6 +398,22 @@ class Manager {
 	 */
 	private function findMatchingConfig(array $provisionings, IUser $user): ?Provisioning {
 		foreach ($provisionings as $provisioning) {
+			if ($provisioning->getScopeType() === 'by-group') {
+				$provisioningGroups = array_map(
+					fn (string $gid): IGroup => $this->groupManager->get($gid),
+					json_decode($provisioning->getProvisioningGroups()) ?? []
+				);
+				$this->logger->debug('Provisioning groups: ' . implode(', ', json_decode($provisioning->getProvisioningGroups())));
+
+				$userGroups = $this->groupManager->getUserGroups($user);
+				$this->logger->debug('User groups: ' . implode(', ', array_map(fn (IGroup $group) => $group->getGID(), $userGroups)));
+
+				if (array_uintersect($provisioningGroups, $userGroups, fn(IGroup $g1, IGroup $g2) => $g1->getGID() <=> $g2->getGID()) !== []) {
+					return $provisioning;
+				}
+				continue;
+			}
+
 			if ($provisioning->getProvisioningDomain() === Provisioning::WILDCARD) {
 				return $provisioning;
 			}
@@ -399,6 +422,7 @@ class Manager {
 			if ($email === null) {
 				continue;
 			}
+
 			$rfc822Address = new Horde_Mail_Rfc822_Address($email);
 			if ($rfc822Address->matchDomain($provisioning->getProvisioningDomain())) {
 				return $provisioning;

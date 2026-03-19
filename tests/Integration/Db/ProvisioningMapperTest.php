@@ -47,7 +47,9 @@ class ProvisioningMapperTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->mapper = new ProvisioningMapper($this->db, $this->logger);
 
+		$this->data['scopeType'] = 'by-domain';
 		$this->data['provisioningDomain'] = 'heart-of-gold.com' ;
+		$this->data['provisioningGroups'] = [];
 		$this->data['emailTemplate'] = '%USERID%@heart-of-gold.com';
 		$this->data['imapUser'] = 'marvin@heart-of-gold.com';
 		$this->data['imapHost'] = 'imap.heart-of-gold.com';

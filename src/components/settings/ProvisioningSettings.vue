@@ -5,23 +5,14 @@
 
 <template>
 	<div class="section">
-		<h4>{{ t('mail', 'Configuration for "{provisioningDomain}"', { provisioningDomain }) }}</h4>
+		<h4>{{ emailTemplate }}</h4>
 		<div class="form-preview-row">
 			<form :id="'prov-form-' + setting.id" @submit.prevent="submitForm">
 				<div class="settings-group">
 					<div class="group-title">
-						{{ t('mail', 'General') }}
+						{{ t('mail', 'Email address') }}
 					</div>
 					<div class="group-inputs">
-						<br>
-						<label :for="'mail-provision-domain' + setting.id"> {{ t('mail', 'Provisioning domain') }}* </label>
-						<br>
-						<input
-							:id="'mail-provision-domain' + setting.id"
-							v-model="provisioningDomain"
-							:disabled="loading"
-							name="provisioningDomain"
-							type="text">
 						<br>
 						<label :for="'mail-provision-email' + setting.id"> {{ t('mail', 'Email address template') }}* </label>
 						<br>
@@ -31,6 +22,52 @@
 							:disabled="loading"
 							name="emailTemplate"
 							type="text">
+					</div>
+				</div>
+				<div class="settings-group">
+					<div class="group-title">
+						{{ t('mail', 'Scope') }}
+					</div>
+					<div class="group-inputs">
+						<!--<div class="flex-row">-->
+							<label :for="'mail-provision-scope-type' + setting.id">
+								{{ t('mail', 'Provide account to') }}*
+								<br>
+								<NcSelect
+									:input-id="'mail-provision-scope-type' + setting.id"
+									:options="scopeTypes"
+									@option:selected="updateScopeType"
+									label="label"
+									label-outside
+									:model-value="scopeTypeOption"
+									:disabled="loading"
+									:clearable="false" />
+							</label>
+							<br>
+							<label :for="'mail-provision-domain' + setting.id" v-if="this.scopeType === 'by-domain'">
+								{{ t('mail', 'Domain pattern') }}*
+								<br>
+								<input
+									:id="'mail-provision-domain' + setting.id"
+									v-model="provisioningDomain"
+									:disabled="loading"
+									name="provisioningDomain"
+									type="text">
+							</label>
+							<label :for="'mail-provision-groups' + setting.id"  v-if="this.scopeType === 'by-group'">
+								{{ t('mail', 'Group(s)') }}*
+								<br>
+								<NcSelect
+									v-model="provisioningGroups"
+									input-id="'mail-provision-groups' + setting.id"
+									:options="groups"
+									:disabled="loading"
+									:multiple="true"
+									:loading="loadingGroups"
+									keep-open
+									@search="searchGroup" />
+							</label>
+						<!--</div>-->
 					</div>
 				</div>
 				<div class="settings-group">
@@ -325,7 +362,7 @@
 				<div class="settings-group">
 					<div class="group-title" />
 					<div class="group-inputs">
-						<ButtonVue
+						<NcButton
 							class="config-button save-config"
 							:aria-label="t('mail', 'Save Config')"
 							type="secondary"
@@ -335,8 +372,8 @@
 								<IconUpload :size="20" />
 							</template>
 							{{ t('mail', 'Save Config') }}
-						</ButtonVue>
-						<ButtonVue
+						</NcButton>
+						<NcButton
 							v-if="deleteButton"
 							type="secondary"
 							class="config-button"
@@ -347,7 +384,7 @@
 								<IconDelete :size="20" />
 							</template>
 							{{ t('mail', 'Unprovision & Delete Config') }}
-						</ButtonVue>
+						</NcButton>
 						<br>
 						<small>{{
 							t('mail', '* %USERID% and %EMAIL% will be replaced with the user\'s UID and email')
@@ -372,7 +409,12 @@
 </template>
 
 <script>
-import ButtonVue from '@nextcloud/vue/components/NcButton'
+import sortedUniq from 'lodash/sortedUniq.js'
+import uniq from 'lodash/uniq.js'
+import axios from '@nextcloud/axios'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import { generateOcsUrl } from '@nextcloud/router'
 import IconDelete from 'vue-material-design-icons/TrashCanOutline.vue'
 import IconUpload from 'vue-material-design-icons/TrayArrowUp.vue'
 import ProvisionPreview from './ProvisionPreview.vue'
@@ -381,7 +423,8 @@ import logger from '../../logger.js'
 export default {
 	name: 'ProvisioningSettings',
 	components: {
-		ButtonVue,
+		NcButton,
+		NcSelect,
 		ProvisionPreview,
 		IconUpload,
 		IconDelete,
@@ -414,15 +457,19 @@ export default {
 	data() {
 		return {
 			active: !!this.setting.active,
-			provisioningDomain: this.setting.provisioningDomain || '',
-			emailTemplate: this.setting.emailTemplate || '',
+			scopeType: this.setting.scopeType || 'by-domain',
+			provisioningDomain: this.setting.provisioningDomain || '*',
+			provisioningGroups: JSON.parse(this.setting.provisioningGroups || '[]'),
+			groups: [],
+			loadingGroups: false,
+			emailTemplate: this.setting.emailTemplate || '%USERID%@domain.com',
 			imapHost: this.setting.imapHost || 'mx.domain.com',
 			imapPort: this.setting.imapPort || 993,
-			imapUser: this.setting.imapUser || '%USERID%domain.com',
+			imapUser: this.setting.imapUser || '%USERID%@domain.com',
 			imapSslMode: this.setting.imapSslMode || 'ssl',
 			smtpHost: this.setting.smtpHost || 'mx.domain.com',
 			smtpPort: this.setting.smtpPort || 587,
-			smtpUser: this.setting.smtpUser || '%USERID%domain.com',
+			smtpUser: this.setting.smtpUser || '%USERID%@domain.com',
 			smtpSslMode: this.setting.smtpSslMode || 'tls',
 			masterPasswordEnabled: this.setting.masterPasswordEnabled === true,
 			masterPassword: this.setting.masterPassword || '',
@@ -448,10 +495,29 @@ export default {
 	},
 
 	computed: {
+		sectionTitle() {
+			let scopeTypeShort
+			let scope
+
+			if (this.scopeType === 'by-domain') {
+				scopeTypeShort = t('mail', 'email domain(s)')
+				scope = this.provisioningDomain
+			} else if (this.scopeType === 'by-group') {
+				scopeTypeShort = t('mail', 'group(s)')
+				scope = this.provisioningGroups.join(', ')
+			}
+
+			console.log(this.provisioningGroups)
+
+			return t('mail', 'Configuration for {scopeTypeShort} {scope}', { scopeTypeShort, scope })
+		},
+
 		previewTemplates() {
 			return {
 				email: this.emailTemplate,
+				scopeType: this.scopeType,
 				provisioningDomain: this.provisioningDomain,
+				provisioningGroups: this.provisioningGroups,
 				imapUser: this.imapUser,
 				imapHost: this.imapHost,
 				imapPort: this.imapPort,
@@ -471,13 +537,39 @@ export default {
 				ldapAliasesAttribute: this.ldapAliasesAttribute,
 			}
 		},
+
+		scopeTypes() {
+			return [
+				{value: 'all', label: t('mail', 'All users')},
+				{value: 'by-group', label: t('mail', 'Members of selected groups')},
+				{value: 'by-domain', label: t('mail', 'Users by email domain')},
+			]
+		},
+
+		scopeTypeOption() {
+			return this.scopeTypes.find(option => option.value === this.scopeType)
+		},
 	},
 
 	beforeMount() {
 		logger.debug('provisioning setting loaded', { setting: this.setting })
 	},
 
+	mounted() {
+		this.searchGroup('')
+	},
+
 	methods: {
+		async searchGroup(query) {
+			this.loadingGroups = true
+			axios.get(generateOcsUrl('cloud/groups?offset=0&search={query}&limit=20', { query }))
+				.then((res) => res.data.ocs)
+				.then((ocs) => ocs.data.groups)
+				.then((groups) => { this.groups = sortedUniq(uniq(this.groups.concat(groups))) })
+				.catch((error) => logger.error('could not search groups', { error }))
+				.then(() => { this.loadingGroups = false })
+		},
+
 		async submitForm() {
 			this.loading = true
 
@@ -486,7 +578,9 @@ export default {
 					id: this.setting.id || null,
 					active: this.setting.active || true,
 					emailTemplate: this.emailTemplate,
-					provisioningDomain: this.provisioningDomain,
+					scopeType: this.scopeType,
+					provisioningDomain: this.scopeType === 'by-domain' ? this.provisioningDomain : '*',
+					provisioningGroups: this.scopeType === 'by-group' ? JSON.stringify(this.provisioningGroups.sort()) : '[]',
 					imapUser: this.imapUser,
 					imapHost: this.imapHost,
 					imapPort: this.imapPort,
@@ -524,6 +618,10 @@ export default {
 				this.loading = false
 			}
 		},
+
+		updateScopeType(option) {
+			this.scopeType = option.value
+		}
 	},
 }
 </script>
@@ -531,10 +629,11 @@ export default {
 <style lang="scss" scoped>
 .form-preview-row {
 	display: flex;
-
+/*
 	div:last-child {
 		margin-top: 10px;
 	}
+*/
 }
 
 .settings-group {
@@ -564,6 +663,10 @@ export default {
 
 h4 {
 	font-weight: bold;
+}
+
+.v-select {
+	margin-top: 3px;
 }
 
 .previews {

@@ -10,7 +10,8 @@
 			<span v-if="data.email">email={{ email }}</span>
 		</b>
 		<br>
-		{{ t('mail', 'Domain Match: {provisioningDomain}', { provisioningDomain }) }}
+		<span v-if="scopeType === 'by-domain'">{{ t('mail', 'Domain Match: {provisioningDomain}', { provisioningDomain }) }}</span>
+		<span v-if="scopeType === 'by-group'">{{ t('mail', 'Domain Match: {provisioningGroups}', { provisioningGroups }) }}</span>
 		<br>
 		{{ t('mail', 'Email: {email}', { email }) }}<br>
 		{{
@@ -60,6 +61,10 @@ export default {
 	computed: {
 		email() {
 			return this.templates.email.replace('%USERID%', this.data.uid).replace('%EMAIL%', this.data.email)
+		},
+
+		provisioningGroups() {
+			return this.template.provisioningGroups
 		},
 
 		provisioningDomain() {

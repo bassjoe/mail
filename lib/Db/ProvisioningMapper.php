@@ -54,8 +54,14 @@ class ProvisioningMapper extends QBMapper {
 	public function validate(array $data): Provisioning {
 		$exception = new ValidationException();
 
-		if (!isset($data['provisioningDomain']) || $data['provisioningDomain'] === '') {
+		if (!isset($data['scopeType']) || !in_array($data['scopeType'], ['all', 'by-domain', 'by-group'], true)) {
+			$exception->setField('scopeType', false);
+		}
+		if ($data['scopeType'] === 'by-domain' && empty($data['provisioningDomain'])) {
 			$exception->setField('provisioningDomain', false);
+		}
+		if ($data['scopeType'] === 'by-group' && empty($data['provisioningGroups'])) {
+			$exception->setField('provisioningGroups', false);
 		}
 		if (!isset($data['emailTemplate']) || $data['emailTemplate'] === '') {
 			$exception->setField('emailTemplate', false);
@@ -98,7 +104,9 @@ class ProvisioningMapper extends QBMapper {
 
 		$provisioning = new Provisioning();
 		$provisioning->setId($data['id'] ?? null);
+		$provisioning->setScopeType($data['scopeType']);
 		$provisioning->setProvisioningDomain($data['provisioningDomain']);
+		$provisioning->setProvisioningGroups($data['provisioningGroups']);
 		$provisioning->setEmailTemplate($data['emailTemplate']);
 		$provisioning->setImapUser($data['imapUser']);
 		$provisioning->setImapHost($data['imapHost']);

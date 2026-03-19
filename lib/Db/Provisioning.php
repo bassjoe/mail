@@ -15,8 +15,12 @@ use OCP\IUser;
 use ReturnTypeWillChange;
 
 /**
+ * @method string getScopeType()
+ * @method void setScopeType(string $scopeType)
  * @method string getProvisioningDomain()
  * @method void setProvisioningDomain(string $provisioningDomain)
+ * @method string getProvisioningGroups()
+ * @method void setProvisioningGroups(array $provisioningGroups)
  * @method string getEmailTemplate()
  * @method void setEmailTemplate(string $emailTemplate)
  * @method string getImapUser()
@@ -60,7 +64,9 @@ class Provisioning extends Entity implements JsonSerializable {
 	public const WILDCARD = '*';
 	public const MASTER_PASSWORD_PLACEHOLDER = '********';
 
+	protected $scopeType;
 	protected $provisioningDomain;
+	protected $provisioningGroups = [];
 	protected $emailTemplate;
 	protected $imapUser;
 	protected $imapHost;
@@ -96,7 +102,9 @@ class Provisioning extends Entity implements JsonSerializable {
 	public function jsonSerialize() {
 		return [
 			'id' => $this->getId(),
+			'scopeType' => $this->getScopeType(),
 			'provisioningDomain' => $this->getProvisioningDomain(),
+			'provisioningGroups' => $this->getProvisioningGroups(),
 			'emailTemplate' => $this->getEmailTemplate(),
 			'imapUser' => $this->getImapUser(),
 			'imapHost' => $this->getImapHost(),
